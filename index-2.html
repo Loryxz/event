@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Verifica di umanità</title>
+<style>
+:root{--bg:#1d2bd6;--fg:#fff;--ac:#ffe14d;--mu:#c3c9ff;--card:#2a39e8}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:17px/1.4 "Trebuchet MS",system-ui,sans-serif;display:flex;justify-content:center}
+section{width:100%;max-width:440px;min-height:100%;padding:24px 20px;display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;text-align:center}
+h1{margin:0;font-size:34px;line-height:1.1}
+p{margin:0;color:var(--mu)}
+button{font:inherit;font-weight:700;padding:14px 22px;border:0;border-radius:10px;background:var(--ac);color:#10163f}
+button.g{background:var(--card);color:var(--fg)}
+canvas{width:100%;max-width:360px;aspect-ratio:3/5;background:#16209f;border-radius:14px;touch-action:none}
+#cam{position:fixed;right:10px;top:10px;width:84px;border-radius:8px;transform:scaleX(-1);opacity:.75}
+#stage{position:relative;width:100%;max-width:360px}
+#ov{position:absolute;inset:0;background:#10163fcc;border-radius:14px;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;padding:20px}
+#entra{position:absolute;top:10px;left:10px}
+img#pic{max-width:100%;border-radius:14px}
+ol{text-align:left;width:100%;margin:0;padding-left:26px}
+ol li{padding:3px 0}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+
+<section id="s-load"><h1>Scansione umanità in corso…</h1></section>
+
+<section id="s-err" class="hide"><h1>QR non valido</h1><p>Il link è incompleto o la chiave non corrisponde. Riscansiona il tuo QR.</p></section>
+
+<section id="s-intro" class="hide">
+  <p>Personaggio</p>
+  <h1 id="who"></h1>
+  <p>Per entrare devi dimostrare di essere umano: supera 10 tubi muovendo il naso.</p>
+  <button id="go-cam">Attiva la camera e inizia</button>
+  <button id="go-finger" class="g">Gioca col dito</button>
+</section>
+
+<section id="s-game" class="hide">
+  <div id="stage">
+    <canvas id="cv" width="360" height="600"></canvas>
+    <button id="entra" class="hide">Entra</button>
+    <div id="ov" class="hide">
+      <h1 id="ov-t"></h1>
+      <p id="ov-p"></p>
+      <button id="retry">Riprova</button>
+      <button id="enter2" class="g hide">Entra nel sito</button>
+    </div>
+  </div>
+  <p id="fb" class="hide">Hai negato la camera: sospetto bot. Controlla l’uccello col dito.</p>
+</section>
+
+<section id="s-win" class="hide">
+  <h1>Ti voglio bene!</h1>
+  <img id="pic" alt="">
+  <p>Il tuo record: <b id="rec"></b> tubi</p>
+  <ol class="lb"></ol>
+  <button id="again" class="g">Rigioca per battere il record</button>
+</section>
+
+<video id="cam" class="hide" playsinline muted></video>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getDatabase,ref,get,set,onValue} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import {FaceLandmarker,FilesetResolver} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
+
+// ====== INCOLLA QUI LA CONFIGURAZIONE FIREBASE ======
+const FB={apiKey:"INCOLLA",authDomain:"INCOLLA",databaseURL:"INCOLLA",projectId:"INCOLLA"};
+// =====================================================
+const GOAL=10, W=360, H=600, PW=54, BX=90, R=14;
+const WASM="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+const MODEL="https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+const JOKES=["Un bot avrebbe fatto meglio.","Sei sicuro di essere umano?","Il naso non collabora.","Anche un sasso arriverebbe più lontano."];
+
+const $=i=>document.getElementById(i);
+const show=i=>document.querySelectorAll("section").forEach(s=>s.classList.toggle("hide",s.id!==i));
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const q=new URLSearchParams(location.search), id=q.get("p"), key=location.hash.slice(1);
+const b64=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
+
+let me, best=0, db;
+
+async function load(){
+  const buf=new Uint8Array(await (await fetch(`data/${id}.bin`)).arrayBuffer());
+  const k=await crypto.subtle.importKey("raw",b64(key),"AES-GCM",false,["decrypt"]);
+  const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:buf.slice(0,12)},k,buf.slice(12));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+
+function save(score){
+  if(score>best){best=score;set(ref(db,"scores/"+id),{name:me.name,best:score}).catch(()=>{});}
+}
+
+function board(){
+  onValue(ref(db,"scores"),s=>{
+    const a=Object.entries(s.val()||{}).sort((x,y)=>y[1].best-x[1].best);
+    const html=a.map(([k,v])=>`<li${k===id?' style="color:var(--ac);font-weight:700"':""}>${esc(v.name)}: ${v.best}</li>`).join("");
+    document.querySelectorAll(".lb").forEach(e=>e.innerHTML=html);
+  });
+}
+
+function win(){
+  cancelAnimationFrame(raf);
+  $("pic").src=me.photo; $("rec").textContent=best;
+  show("s-win");
+}
+
+// ---------- gioco ----------
+const cv=$("cv"), c=cv.getContext("2d"), vid=$("cam");
+let lm=null, cam=false, target=H/2, y=H/2, pipes=[], score=0, alive=false, unlocked=false, last=0, lastT=-1, raf=0;
+
+async function startCam(){
+  try{
+    const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:320,height:240},audio:false});
+    vid.srcObject=st; await vid.play();
+    lm=await FaceLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(WASM),
+      {baseOptions:{modelAssetPath:MODEL,delegate:"GPU"},runningMode:"VIDEO",numFaces:1});
+    vid.classList.remove("hide"); cam=true;
+  }catch(e){cam=false; $("fb").classList.remove("hide");}
+}
+
+function reset(){
+  pipes=[]; score=0; y=target=H/2; alive=true; unlocked=false;
+  $("ov").classList.add("hide"); $("entra").classList.add("hide");
+  last=performance.now(); raf=requestAnimationFrame(loop);
+}
+
+function die(){
+  alive=false; save(score);
+  const ok=score>=GOAL;
+  $("ov-t").textContent=ok?"Umano confermato":score+" su "+GOAL;
+  $("ov-p").textContent=ok?`Hai fatto ${score}. Entra, oppure riprova per salire in classifica.`:JOKES[Math.floor(Math.random()*JOKES.length)];
+  $("enter2").classList.toggle("hide",!ok);
+  $("ov").classList.remove("hide");
+}
+
+function loop(now){
+  if(!alive) return;
+  const dt=Math.min((now-last)/1000,.05); last=now;
+  const gap=me.gap||170;
+
+  if(cam && vid.currentTime!==lastT){
+    lastT=vid.currentTime;
+    const n=lm.detectForVideo(vid,now).faceLandmarks[0]?.[1];
+    if(n) target=Math.min(1,Math.max(0,(n.y-.3)/.4))*H;
+  }
+  y+=(target-y)*Math.min(1,dt*14);
+
+  if(!pipes.length||pipes[pipes.length-1].x<W-220){
+    pipes.push({x:W+20,g:gap/2+50+Math.random()*(H-gap-100),p:false});
+  }
+  for(const p of pipes){
+    p.x-=150*dt;
+    if(!p.p && p.x+PW<BX-R){
+      p.p=true; score++;
+      if(score===GOAL){unlocked=true; $("entra").classList.remove("hide"); save(score);}
+    }
+    if(BX+R>p.x && BX-R<p.x+PW && (y-R<p.g-gap/2 || y+R>p.g+gap/2)) die();
+  }
+  pipes=pipes.filter(p=>p.x>-PW-10);
+
+  c.fillStyle="#16209f"; c.fillRect(0,0,W,H);
+  c.fillStyle="#fff";
+  for(const p of pipes){c.fillRect(p.x,0,PW,p.g-gap/2); c.fillRect(p.x,p.g+gap/2,PW,H);}
+  c.fillStyle="#ffe14d"; c.beginPath(); c.arc(BX,y,R,0,7); c.fill();
+  c.fillStyle="#e8334a"; c.beginPath(); c.arc(BX+R,y,5,0,7); c.fill();
+  c.fillStyle="#fff"; c.font="700 40px Trebuchet MS,sans-serif"; c.textAlign="center";
+  c.fillText(score,W/2,70);
+
+  if(alive) raf=requestAnimationFrame(loop);
+}
+
+cv.addEventListener("pointermove",e=>{
+  if(cam) return;
+  const r=cv.getBoundingClientRect(); target=(e.clientY-r.top)/r.height*H;
+});
+cv.addEventListener("pointerdown",e=>{
+  if(cam) return;
+  const r=cv.getBoundingClientRect(); target=(e.clientY-r.top)/r.height*H;
+});
+
+function play(){show("s-game"); reset();}
+$("go-cam").onclick=async()=>{$("go-cam").textContent="Caricamento…"; await startCam(); play();};
+$("go-finger").onclick=()=>{$("fb").classList.add("hide"); play();};
+$("retry").onclick=reset;
+$("entra").onclick=win; $("enter2").onclick=win;
+$("again").onclick=()=>{ if(cam) vid.classList.remove("hide"); play(); };
+
+// ---------- avvio ----------
+(async()=>{
+  try{ me=await load(); }catch(e){ show("s-err"); return; }
+  db=getDatabase(initializeApp(FB));
+  try{ best=(await get(ref(db,"scores/"+id))).val()?.best||0; }catch(e){}
+  $("who").textContent=me.name;
+  board();
+  best>=GOAL ? win() : show("s-intro");
+})();
+</script>
+</body>
+</html>
