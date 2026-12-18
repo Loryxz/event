@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Verifica di umanità</title>
+<title>Torneo di Natale</title>
 <style>
 :root{--bg:#1d2bd6;--fg:#fff;--ac:#ffe14d;--mu:#c3c9ff;--card:#2a39e8}
 *{box-sizing:border-box}
@@ -27,14 +27,14 @@ ol li{padding:3px 0}
 </head>
 <body>
 
-<section id="s-load"><h1>Scansione umanità in corso…</h1></section>
+<section id="s-load"><h1>Caricamento</h1></section>
 
 <section id="s-err" class="hide"><h1>QR non valido</h1><p>Il link è incompleto o la chiave non corrisponde. Riscansiona il tuo QR.</p></section>
 
 <section id="s-intro" class="hide">
   <p>Personaggio</p>
   <h1 id="who"></h1>
-  <p>Per entrare devi dimostrare di essere umano: supera 10 tubi muovendo il naso.</p>
+  <p>Supera 10 tubi muovendo il naso.</p>
   <button id="go-cam">Attiva la camera e inizia</button>
   <button id="go-finger" class="g">Gioca col dito</button>
 </section>
@@ -69,7 +69,7 @@ import {getDatabase,ref,get,set,onValue} from "https://www.gstatic.com/firebasej
 import {FaceLandmarker,FilesetResolver} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
 
 // ====== INCOLLA QUI LA CONFIGURAZIONE FIREBASE ======
-const FB={apiKey:"INCOLLA",authDomain:"INCOLLA",databaseURL:"INCOLLA",projectId:"INCOLLA"};
+const FB={apiKey:"AIzaSyA1ZpuMmMnlO5YS_9rmD8JPZ0dlUCBIpKY",authDomain:"event-7afe2.firebaseapp.com",databaseURL:"https://event-7afe2-default-rtdb.europe-west1.firebasedatabase.app",projectId:"event-7afe2"};
 // =====================================================
 const GOAL=10, W=360, H=600, PW=54, BX=90, R=14;
 const WASM="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
